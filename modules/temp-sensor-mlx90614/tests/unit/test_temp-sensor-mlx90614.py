@@ -41,8 +41,7 @@ def test_properties_match_source():
     cpp = (MODULE_DIR / "src" / props["folder"] / f"{props['folder']}.cpp").read_text()
     assert props["id"] == ID and f'"{ID}"' in cpp and f'"{NAME}"' in cpp
     assert (
-        props["declare"]
-        == "TempSensorMlx90614 temp_sensor_mlx90614(os, temp_source);"
+        props["declare"] == "TempSensorMlx90614 temp_sensor_mlx90614(os, temp_source);"
     )
     assert props["depends_modules"] == "temp-source"
     assert props["depends_libraries"] == ""
@@ -51,7 +50,11 @@ def test_properties_match_source():
 @pytest.mark.unit
 def test_rows_take_the_config_defaults():
     cpp = _cpp()
-    runtime = (SRC / "Config.h").read_text().split("/* ---- end default runtime values ---- */")[0]
+    runtime = (
+        (SRC / "Config.h")
+        .read_text()
+        .split("/* ---- end default runtime values ---- */")[0]
+    )
     keys = SETTING_KEY.findall(cpp)
     assert keys == ["addr", "sda", "scl"]
     assert all(1 <= len(k) <= 15 for k in keys)
@@ -59,8 +62,13 @@ def test_rows_take_the_config_defaults():
         assert f"#define {PREFIX}{key.upper()} " in runtime, key
         assert f"{PREFIX}{key.upper()}," in cpp, key
     # an unset pin is the default, and both pins are asked at first boot
-    assert f"#define {PREFIX}SDA 255" in runtime and f"#define {PREFIX}SCL 255" in runtime
-    assert f"#define {PREFIX}SDA_PROMPT 1" in runtime and f"#define {PREFIX}SCL_PROMPT 1" in runtime
+    assert (
+        f"#define {PREFIX}SDA 255" in runtime and f"#define {PREFIX}SCL 255" in runtime
+    )
+    assert (
+        f"#define {PREFIX}SDA_PROMPT 1" in runtime
+        and f"#define {PREFIX}SCL_PROMPT 1" in runtime
+    )
 
 
 @pytest.mark.unit
@@ -93,7 +101,9 @@ def test_convert_unit_gpp(tmp_path):
 @pytest.mark.unit
 def test_convert_header_stays_pure():
     includes = re.findall(r"#include\s*[<\"]([^>\"]+)", (SRC / "Convert.h").read_text())
-    assert includes and all(re.fullmatch(r"c[a-z]+|string", i) for i in includes), includes
+    assert includes and all(re.fullmatch(r"c[a-z]+|string", i) for i in includes), (
+        includes
+    )
 
 
 @pytest.mark.unit

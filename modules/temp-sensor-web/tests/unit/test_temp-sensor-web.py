@@ -91,5 +91,7 @@ def test_parse_body_unit_gpp(tmp_path):
 
 @pytest.mark.unit
 def test_parse_header_stays_pure():
-    includes = set(re.findall(r"#include [<\"]([^>\"]+)[>\"]", (SRC / "ParseBody.h").read_text()))
+    includes = set(
+        re.findall(r"#include [<\"]([^>\"]+)[>\"]", (SRC / "ParseBody.h").read_text())
+    )
     assert includes <= PURE, includes - PURE

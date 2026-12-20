@@ -81,10 +81,14 @@ def test_url_validation_and_undo(serial):
             expect=r"Polling http://127\.0\.0\.1:9/temp",
             timeout=5,
         )
-        serial.command(f"${ID} get url", expect=r"url=http://127\.0\.0\.1:9/temp", timeout=5)
+        serial.command(
+            f"${ID} get url", expect=r"url=http://127\.0\.0\.1:9/temp", timeout=5
+        )
         serial.command(f"${ID} url none", expect=r"Temp Web off\.", timeout=5)
         serial.command(
-            f"${ID} read", expect=r"No URL; set one with \$temp_web url <url>", timeout=5
+            f"${ID} read",
+            expect=r"No URL; set one with \$temp_web url <url>",
+            timeout=5,
         )
     finally:
         _restore(serial, old)
@@ -93,7 +97,9 @@ def test_url_validation_and_undo(serial):
 def test_reads_a_url(serial):
     url = os.environ.get("XEWE_TEST_TEMP_WEB_URL")
     if not url:
-        pytest.skip("needs XEWE_TEST_TEMP_WEB_URL (an http:// URL answering with one number)")
+        pytest.skip(
+            "needs XEWE_TEST_TEMP_WEB_URL (an http:// URL answering with one number)"
+        )
     value = float(os.environ.get("XEWE_TEST_TEMP_WEB_VALUE", "47.5"))
     old = _url(serial)
     try:

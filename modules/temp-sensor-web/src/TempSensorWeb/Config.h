@@ -12,7 +12,7 @@ asked at first boot pre-answers that question), a dotenv value behind INJECTED_F
 
 /* ---- start default runtime values ---- */
 
-/* URL that answers GET with one number in C (temp_web/url), string literal, http:// only, up to 127 characters, "" = off; asked at first boot */
+/* URL answering one number in C (temp_web/url), http:// only, max 127 chars, "" = off */
 #ifndef XEWE_TEMP_SENSOR_WEB_URL
 #define XEWE_TEMP_SENSOR_WEB_URL ""
 #define XEWE_TEMP_SENSOR_WEB_URL_PROMPT 1
@@ -23,7 +23,7 @@ asked at first boot pre-answers that question), a dotenv value behind INJECTED_F
 #define XEWE_TEMP_SENSOR_WEB_PERIOD_MS 1000
 #endif
 
-/* The reported temperature is the mean of the readings of this long (temp_web/avg_ms), ms, 0 (no averaging) to 60000 */
+/* Mean of the readings over this long (temp_web/avg_ms), ms, 0 (no averaging) to 60000 */
 #ifndef XEWE_TEMP_SENSOR_WEB_AVG_MS
 #define XEWE_TEMP_SENSOR_WEB_AVG_MS 10000
 #endif

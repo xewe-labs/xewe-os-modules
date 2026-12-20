@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2025-2026 Maxim Dokukin (maxdokukin.com)
 // SPDX-License-Identifier: GPL-3.0-only
 // xewe-os-modules/modules/temp-sensor-mlx90614/tests/unit/test_convert.cpp
-// Built and run by tests/unit/test_temp-sensor-mlx90614.py::test_convert_unit_gpp; exits non-zero on a failure.
+// Built and run by tests/unit/test_temp-sensor-mlx90614.py::test_convert_unit_gpp; exits non-zero
+// on a failure.
 #include <cmath>
 #include <cstdint>
 #include <cstdio>

@@ -98,7 +98,9 @@ def test_unset_pins_report_offline(serial):
     if sda is not None:
         pytest.skip("pins are configured on this board")
     serial.command(
-        "$mlx90614 read", expect=r"! MLX90614: cannot read, pins not configured", timeout=5
+        "$mlx90614 read",
+        expect=r"! MLX90614: cannot read, pins not configured",
+        timeout=5,
     )
     serial.command("$mlx90614 status", expect=r"Online: no", timeout=5)
 

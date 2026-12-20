@@ -23,11 +23,11 @@ class TemperatureSource {
 public:
     virtual ~TemperatureSource() = default;
 
-    virtual const char* source_id() const = 0;   // the module id, e.g. "mlx90614"
+    virtual const char* source_id() const = 0; // the module id, e.g. "mlx90614"
     virtual const char* source_name() const = 0; // the module name, e.g. "MLX90614"
-    virtual float get_temp() const = 0;          // C; NaN while offline or disabled
+    virtual float get_temp() const = 0; // C; NaN while offline or disabled
     virtual bool is_online() const = 0;
-    virtual std::string detail() const = 0;   // one short line: where the reading comes from
+    virtual std::string detail() const = 0; // one short line: where the reading comes from
     virtual std::string get_json() const = 0; // one JSON object, see tempsrc::source_json
     virtual bool add_listener(TemperatureListener* listener) = 0;
     virtual bool remove_listener(TemperatureListener* listener) = 0;

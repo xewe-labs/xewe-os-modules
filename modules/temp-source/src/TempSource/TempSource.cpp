@@ -20,9 +20,9 @@ TempSource::TempSource(xewe::Os& host)
     register_command({"use", "Choose the source: <auto|id>", "$temp use auto", 1,
         [this](xewe::span<const std::string> args) { use_cmd(args); }});
 
-    register_command({"print_json", "Print the active reading and every source as JSON",
-        "$temp print_json", 0,
-        [this](xewe::span<const std::string>) { os.serial.print(get_json()); }});
+    register_command(
+        {"print_json", "Print the active reading and every source as JSON", "$temp print_json", 0,
+            [this](xewe::span<const std::string>) { os.serial.print(get_json()); }});
 }
 
 xewe::Settings TempSource::settings() const {
@@ -153,7 +153,8 @@ void TempSource::reselect(const TemperatureSource* from, float from_celsius, boo
         }
     }
     const int previous = active_index;
-    const tempsrc::Decision d = tempsrc::decide(use.c_str(), ids, online, count, previous, from_index);
+    const tempsrc::Decision d =
+        tempsrc::decide(use.c_str(), ids, online, count, previous, from_index);
     active_index = d.next;
 
     switch (d.emit) {

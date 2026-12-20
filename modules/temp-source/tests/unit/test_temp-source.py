@@ -60,7 +60,9 @@ def test_select_unit_gpp(tmp_path):
 @pytest.mark.unit
 def test_pure_headers_stay_pure():
     for name in ("Select.h", "TemperatureSource.h"):
-        includes = set(re.findall(r"#include [<\"]([^>\"]+)[>\"]", (SRC / name).read_text()))
+        includes = set(
+            re.findall(r"#include [<\"]([^>\"]+)[>\"]", (SRC / name).read_text())
+        )
         assert includes <= PURE, (name, includes - PURE)
 
 

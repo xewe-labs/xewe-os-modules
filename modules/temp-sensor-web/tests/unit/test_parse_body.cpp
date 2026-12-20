@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Maxim Dokukin (maxdokukin.com)
 // SPDX-License-Identifier: GPL-3.0-only
 // xewe-os-modules/modules/temp-sensor-web/tests/unit/test_parse_body.cpp
-// Built and run by tests/unit/test_temp-sensor-web.py::test_parse_body_unit_gpp; exits non-zero on a failure.
+// Built and run by tests/unit/test_temp-sensor-web.py::test_parse_body_unit_gpp; exits non-zero on
+// a failure.
 #include <cmath>
 #include <cstdint>
 #include <cstdio>

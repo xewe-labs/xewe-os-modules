@@ -75,7 +75,7 @@ private:
     float cached_ambient_temp{NAN};
     bool sensor_online{false};
     bool bus_started{false};
-    bool reported{false};        // a state has been announced to the listeners
+    bool reported{false}; // a state has been announced to the listeners
     bool reported_online{false}; // the state that was announced last
     uint32_t last_read_time{0};
     uint32_t read_errors{0}; // error flag or short read (not a missing sensor)

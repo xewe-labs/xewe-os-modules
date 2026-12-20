@@ -11,15 +11,15 @@
 static int checks = 0;
 static int failures = 0;
 
-#define CHECK(expr)                                                                                \
-    do {                                                                                           \
-        ++checks;                                                                                  \
-        if (expr) {                                                                                \
-            std::printf("ok   %s\n", #expr);                                                       \
-        } else {                                                                                   \
-            ++failures;                                                                            \
-            std::printf("FAIL %s (line %d)\n", #expr, __LINE__);                                   \
-        }                                                                                          \
+#define CHECK(expr) \
+    do { \
+        ++checks; \
+        if (expr) { \
+            std::printf("ok   %s\n", #expr); \
+        } else { \
+            ++failures; \
+            std::printf("FAIL %s (line %d)\n", #expr, __LINE__); \
+        } \
     } while (0)
 
 using namespace tempsrc;
@@ -76,16 +76,30 @@ struct MiniHub {
 struct FakeSource : TemperatureSource {
     float value = NAN;
     bool on = false;
-    const char* source_id() const override { return "fake"; }
-    const char* source_name() const override { return "Fake \"one\""; }
-    float get_temp() const override { return on ? value : NAN; }
-    bool is_online() const override { return on; }
-    std::string detail() const override { return "detail"; }
+    const char* source_id() const override {
+        return "fake";
+    }
+    const char* source_name() const override {
+        return "Fake \"one\"";
+    }
+    float get_temp() const override {
+        return on ? value : NAN;
+    }
+    bool is_online() const override {
+        return on;
+    }
+    std::string detail() const override {
+        return "detail";
+    }
     std::string get_json() const override {
         return tempsrc::source_json(source_id(), source_name(), on, value, ",\"x\":1");
     }
-    bool add_listener(TemperatureListener*) override { return true; }
-    bool remove_listener(TemperatureListener*) override { return true; }
+    bool add_listener(TemperatureListener*) override {
+        return true;
+    }
+    bool remove_listener(TemperatureListener*) override {
+        return true;
+    }
 };
 
 int main() {
@@ -110,7 +124,7 @@ int main() {
         CHECK(pick("auto", IDS, both, 3, 0) == 0);
         const bool only_first[3] = {true, false, false};
         CHECK(pick("auto", IDS, only_first, 3, 1) == 0);
-        CHECK(pick("auto", IDS, both, 3, 7) == 0);  // a stale index is ignored
+        CHECK(pick("auto", IDS, both, 3, 7) == 0); // a stale index is ignored
         CHECK(pick("auto", IDS, both, 3, -5) == 0);
     }
     // ---- a named source
@@ -118,7 +132,7 @@ int main() {
         const bool both[3] = {true, true, false};
         const bool first_off[3] = {false, true, false};
         const bool none[3] = {false, false, false};
-        CHECK(pick("temp_web", IDS, both, 3, 0) == 1);  // named wins over the current one
+        CHECK(pick("temp_web", IDS, both, 3, 0) == 1); // named wins over the current one
         CHECK(pick("temp_web", IDS, both, 3, NONE) == 1);
         CHECK(pick("mlx90614", IDS, first_off, 3, NONE) == 1); // named offline: falls back
         CHECK(pick("mlx90614", IDS, first_off, 3, 1) == 1);
@@ -197,11 +211,13 @@ int main() {
         FakeSource f;
         f.on = true;
         f.value = 36.6f;
-        CHECK(f.get_json() == "{\"source\":\"fake\",\"name\":\"Fake \\\"one\\\"\",\"online\":true,"
-                              "\"temp\":36.60,\"x\":1}");
+        CHECK(f.get_json() ==
+            "{\"source\":\"fake\",\"name\":\"Fake \\\"one\\\"\",\"online\":true,"
+            "\"temp\":36.60,\"x\":1}");
         f.on = false;
-        CHECK(f.get_json() == "{\"source\":\"fake\",\"name\":\"Fake \\\"one\\\"\",\"online\":false,"
-                              "\"temp\":null,\"x\":1}");
+        CHECK(f.get_json() ==
+            "{\"source\":\"fake\",\"name\":\"Fake \\\"one\\\"\",\"online\":false,"
+            "\"temp\":null,\"x\":1}");
         CHECK(std::isnan(f.get_temp()));
     }
 

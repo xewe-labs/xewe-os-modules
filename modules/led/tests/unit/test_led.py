@@ -773,13 +773,19 @@ def test_wizard_sequence_is_2_3_0():
             WIZARD_2_3_0.index(("get_menu_choice", WIZARD_PIN_MENU, "pin_names")),
             WIZARD_2_3_0.index(("store", "pin_data", "{}")),
         }
-        confirm = WIZARD_2_3_0.index(("get_yn", "Is LED data line connected to pin GPIO_{}?"))
+        confirm = WIZARD_2_3_0.index(
+            ("get_yn", "Is LED data line connected to pin GPIO_{}?")
+        )
         confirm_events = {confirm, confirm + 1}
-        fixes = {
-            0,
-            WIZARD_2_3_0.index(("store", "num_led", "{}")),
-            WIZARD_2_3_0.index(("order_reset",)),
-        } | pin_events | confirm_events
+        fixes = (
+            {
+                0,
+                WIZARD_2_3_0.index(("store", "num_led", "{}")),
+                WIZARD_2_3_0.index(("order_reset",)),
+            }
+            | pin_events
+            | confirm_events
+        )
         assert legacy[0][0] == "print"
         assert legacy[3:] == [e for i, e in enumerate(WIZARD_2_3_0) if i not in fixes]
 

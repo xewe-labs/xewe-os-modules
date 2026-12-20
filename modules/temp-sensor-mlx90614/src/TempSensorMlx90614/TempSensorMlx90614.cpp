@@ -111,8 +111,8 @@ void TempSensorMlx90614::begin_routines_common() {
 void TempSensorMlx90614::loop() {
     if (!bus_started)
         return;
-    const uint32_t interval =
-        sensor_online ? XEWE_TEMP_SENSOR_MLX90614_POLL_MS : XEWE_TEMP_SENSOR_MLX90614_OFFLINE_POLL_MS;
+    const uint32_t interval = sensor_online ? XEWE_TEMP_SENSOR_MLX90614_POLL_MS
+                                            : XEWE_TEMP_SENSOR_MLX90614_OFFLINE_POLL_MS;
     if (millis() - last_read_time < interval)
         return;
     poll();
@@ -187,7 +187,8 @@ std::string TempSensorMlx90614::detail() const {
 
 std::string TempSensorMlx90614::get_json() const {
     const bool on = is_online();
-    const std::string extra = ",\"ambient_temp\":" + tempsrc::json_number(on ? cached_ambient_temp : NAN) +
+    const std::string extra =
+        ",\"ambient_temp\":" + tempsrc::json_number(on ? cached_ambient_temp : NAN) +
         ",\"i2c_address\":" + std::to_string(i2c_address) +
         ",\"sda_pin\":" + std::to_string(sda_pin) + ",\"scl_pin\":" + std::to_string(scl_pin) +
         ",\"read_errors\":" + std::to_string(read_errors);
@@ -237,8 +238,7 @@ void TempSensorMlx90614::on_setting_changed(const xewe::SettingDef& def) {
         if (bus_started)
             poll();
         else if (pins_configured())
-            os.serial.print(
-                "! MLX90614: bus not started (pins equal, or claimed elsewhere)");
+            os.serial.print("! MLX90614: bus not started (pins equal, or claimed elsewhere)");
     }
 }
 

@@ -36,8 +36,8 @@ inline bool valid_use(const char* use, const char* const* ids, std::size_t n) {
 //    never takes over from one that is already reporting.
 //  - Otherwise the first online source in registration order.
 // `current` is the previous result (NONE at the start).
-inline int pick(const char* use, const char* const* ids, const bool* online, std::size_t n,
-    int current) {
+inline int pick(
+    const char* use, const char* const* ids, const bool* online, std::size_t n, int current) {
     const int named = index_of(use, ids, n);
     if (named != NONE && online[named])
         return named;
@@ -50,14 +50,14 @@ inline int pick(const char* use, const char* const* ids, const bool* online, std
 }
 
 enum class Emit : uint8_t {
-    NOTHING,        // the event is not for the listeners
-    FROM_EVENT,     // pass on the reading that the event carried (the source is the chosen one)
+    NOTHING, // the event is not for the listeners
+    FROM_EVENT, // pass on the reading that the event carried (the source is the chosen one)
     CHOSEN_READING, // another source took over: pass on its current reading
-    OFFLINE         // the source that was reporting went away and no other is online
+    OFFLINE // the source that was reporting went away and no other is online
 };
 
 struct Decision {
-    int next;  // index of the chosen source, NONE when none is online
+    int next; // index of the chosen source, NONE when none is online
     Emit emit; // what to tell the listeners about `previous`
 };
 

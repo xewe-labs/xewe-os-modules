@@ -39,8 +39,7 @@ constexpr bool wizard_asks = false;
 // FastLED's ClocklessController<PIN, T1, T2, T3, ORDER> only forwards its pin and timings to
 // fl::RmtController5, which takes them as numbers. This class does the same with a pin
 // known at runtime, so the data pin costs no extra chipset instance per pin.
-template <EOrder ORDER>
-class RuntimePinController : public CPixelLEDController<ORDER> {
+template <EOrder ORDER> class RuntimePinController : public CPixelLEDController<ORDER> {
 public:
     RuntimePinController(const int pin, const int t1, const int t2, const int t3)
         : rmt(pin, t1, t2, t3, fl::RmtController5::DMA_AUTO) {}
@@ -66,8 +65,7 @@ private:
 };
 
 // the timings and the wire order a FastLED chipset class passes to its ClocklessController
-template <int T1_, int T2_, int T3_, EOrder ORDER_>
-struct ClocklessTiming {
+template <int T1_, int T2_, int T3_, EOrder ORDER_> struct ClocklessTiming {
     static constexpr int t1 = T1_, t2 = T2_, t3 = T3_;
     static constexpr EOrder order = ORDER_;
 };
@@ -78,8 +76,7 @@ ClocklessTiming<T1, T2, T3, ORDER> clockless_timing_of(
 
 // Registers the output of the chipset class Chip (any valid pin: only its timings are read)
 // on `pin`; it lives until the device restarts, like FastLED's own static outputs.
-template <typename Chip>
-bool add_runtime_pin(CRGB* leds, const int pin) {
+template <typename Chip> bool add_runtime_pin(CRGB* leds, const int pin) {
     using Timing = decltype(clockless_timing_of(static_cast<const Chip*>(nullptr)));
     auto* output = new (std::nothrow)
         RuntimePinController<Timing::order>(pin, Timing::t1, Timing::t2, Timing::t3);
@@ -305,10 +302,10 @@ void Led::begin_routines_init() {
         for (const int p : pin_choices) {
             pin_names.push_back("GPIO_" + std::to_string(p));
         }
-        const int selected_pin = pin_choices[os.serial.get_menu_choice(
-                                                 "Which GPIO is the LED data line connected to?",
-                                                 pin_names) -
-            1];
+        const int selected_pin =
+            pin_choices[os.serial.get_menu_choice(
+                            "Which GPIO is the LED data line connected to?", pin_names) -
+                1];
         apply_setting("pin_data", std::to_string(selected_pin));
 #else
         apply_setting("pin_data", std::to_string(XEWE_LED_PIN_DATA));
@@ -505,8 +502,8 @@ std::string Led::status(const bool verbose) const {
         in.use_clk = use_clk;
         in.chip = chip;
         in.pin_data = active_data_pin;
-        in.pin_note = led_pin_note(LED_CHIPSET_TABLE[chip < LED_CHIPSET_COUNT ? chip : 0].value,
-            pin_data);
+        in.pin_note =
+            led_pin_note(LED_CHIPSET_TABLE[chip < LED_CHIPSET_COUNT ? chip : 0].value, pin_data);
         in.voltage = voltage;
         in.lines = lines;
         in.line_lengths = read_line_lengths();
