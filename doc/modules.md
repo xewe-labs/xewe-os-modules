@@ -4,10 +4,13 @@
 | Slug | Name | Id | Version | Description | Depends on | Requires core |
 |---|---|---|---|---|---|---|
 | [`buttons`](../modules/buttons) | Buttons | `buttons` | 3.1.1 | Binds commands to physical buttons with software debouncing | - | `>=3.1.0,<4.0.0` |
-| [`led`](../modules/led) | Led | `led` | 3.1.2 | Controls an addressable LED strip: 46 chipsets, 7 effects, brightness and colour order | - | `>=3.1.0,<4.0.0` |
+| [`led`](../modules/led) | Led | `led` | 3.1.3 | Controls an addressable LED strip: 46 chipsets, 8 effects, brightness and colour order | - | `>=3.1.0,<4.0.0` |
 | [`led-web`](../modules/led-web) | Led Web | `led_web` | 3.1.2 | LED control page in the browser, with live sync of every LED change over a WebSocket | led, web-interface | `>=3.1.0,<4.0.0` |
 | [`pins`](../modules/pins) | Pins | `pins` | 3.1.1 | GPIO, ADC, PWM and I2C access from the command line | - | `>=3.1.0,<4.0.0` |
 | [`scheduler`](../modules/scheduler) | Scheduler | `schedule` | 3.1.1 | Runs stored commands on a weekly schedule | time | `>=3.1.0,<4.0.0` |
+| [`temp-sensor-mlx90614`](../modules/temp-sensor-mlx90614) | MLX90614 | `mlx90614` | 3.1.3 | Contactless MLX90614 infrared temperature sensor on I2C | temp-source | `>=3.1.0,<4.0.0` |
+| [`temp-sensor-web`](../modules/temp-sensor-web) | Temp Sensor Web | `temp_web` | 3.1.3 | Temperature from an HTTP URL that answers with one number | wifi, temp-source | `>=3.1.0,<4.0.0` |
+| [`temp-source`](../modules/temp-source) | Temp Source | `temp` | 3.1.3 | Picks the active temperature source among the registered temperature sensors | - | `>=3.1.0,<4.0.0` |
 | [`time`](../modules/time) | Time | `time` | 3.1.1 | NTP time sync and timezone handling | wifi | `>=3.1.0,<4.0.0` |
 | [`web-interface`](../modules/web-interface) | Web Interface | `web_interface` | 3.1.1 | HTTP page and command endpoint for other devices on the network | wifi | `>=3.1.0,<4.0.0` |
 | [`wifi`](../modules/wifi) | Wifi | `wifi` | 3.1.2 | Connects to a local WiFi network and keeps the connection alive | - | `>=3.1.0,<4.0.0` |

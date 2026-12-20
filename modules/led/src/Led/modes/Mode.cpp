@@ -25,6 +25,23 @@ Mode::Mode(ModeConfig mode_config, const std::map<std::string, uint16_t>& params
     }
 }
 
+bool Mode::retarget_rgb(const std::array<uint8_t, 3>&) {
+    return false;
+}
+
+bool Mode::retarget_hsv(uint8_t, uint8_t) {
+    return false;
+}
+
+void Mode::set_param_value(std::string_view name, uint16_t value) {
+    for (auto& param : config.params) {
+        if (param.key == name) {
+            param.default_value = value;
+            return;
+        }
+    }
+}
+
 uint8_t Mode::get_id() const {
     return config.id;
 }

@@ -6,6 +6,7 @@
 
 #include "modes/ChristmasLights.h"
 #include "modes/FadeBrightness.h"
+#include "modes/FadeBrightnessHF.h"
 #include "modes/FadeColor.h"
 #include "modes/FadeColorTwoZone.h"
 #include "modes/Pulse.h"
@@ -28,6 +29,7 @@ std::map<uint8_t, ModeFactory>& ModeRegistry::get_registry() {
         {4, factory_of<Pulse>()},
         {5, factory_of<Rainbow>()},
         {6, factory_of<ChristmasLights>()},
+        {7, factory_of<FadeBrightnessHF>()},
     };
     return registry;
 }

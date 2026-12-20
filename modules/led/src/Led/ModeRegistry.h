@@ -18,7 +18,7 @@ using ModeFactory = std::function<std::unique_ptr<Mode>(const std::map<std::stri
 
 class ModeRegistry {
 public:
-    // id -> factory, ids 0..6 in id order. An explicit table: a self-registering static object in
+    // id -> factory, ids 0..7 in id order. An explicit table: a self-registering static object in
     // each mode's .cpp would be dropped by the linker, because nothing references it.
     static std::map<uint8_t, ModeFactory>& get_registry();
 };

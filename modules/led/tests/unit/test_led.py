@@ -137,6 +137,7 @@ ENGINE_SOURCES = [
     "modes/FadeColor.cpp",
     "modes/FadeColorTwoZone.cpp",
     "modes/FadeBrightness.cpp",
+    "modes/FadeBrightnessHF.cpp",
     "modes/Pulse.cpp",
     "modes/Rainbow.cpp",
     "modes/ChristmasLights.cpp",
@@ -247,6 +248,7 @@ def test_one_file_pair_per_mode_and_registry_ids():
         "Pulse",
         "Rainbow",
         "ChristmasLights",
+        "FadeBrightnessHF",
     ]
     for n in names:
         assert (SRC / "modes" / f"{n}.h").is_file() and (
@@ -277,6 +279,60 @@ def test_chipset_switch_covers_the_table():
         assert bool(clock) == (clocked == "true"), name
         assert bool(order) == (enum != "NEOPIXEL"), name  # NEOPIXEL fixes GRB itself
     assert sum(t[3] == "true" for t in table) == 14
+
+
+def _pin_list(name):
+    text = (SRC / "Config.h").read_text()
+    m = re.search(rf"#define {name} ([\d, ]+)\n", text)
+    assert m, name
+    return [int(x) for x in m[1].split(",")]
+
+
+@pytest.mark.unit
+def test_pin_choices_avoid_the_reserved_pins():
+    """The default pin lists of Config.h hold no strapping, USB, UART0 or flash pin of their chip
+    (datasheets: C3 strapping 2, 8, 9, USB 18-19, UART0 20-21, flash 11-17; C6 strapping 4, 5, 8, 9,
+    15, USB 12-13, UART0 16-17, flash 24-30; S3 strapping 0, 3, 45, 46, USB 19-20, flash and PSRAM
+    26-37, UART0 43-44), have no duplicates and fit the core's pin registry (GPIO 0..48)."""
+    reserved = {
+        "C3": {2, 8, 9, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21},
+        "C6": {4, 5, 8, 9, 12, 13, 15, 16, 17, *range(24, 31)},
+        "S3": {0, 3, 19, 20, 45, 46, 43, 44, *range(26, 38)},
+    }
+    top = {"C3": 21, "C6": 30, "S3": 48}
+    for chip, bad in reserved.items():
+        pins = _pin_list(f"XEWE_LED_PIN_CHOICES_{chip}")
+        assert pins and len(pins) == len(set(pins)), chip
+        assert not set(pins) & bad, (chip, sorted(set(pins) & bad))
+        assert all(0 <= p <= top[chip] for p in pins), chip
+
+
+@pytest.mark.unit
+def test_pin_selectable_chipsets_match_the_dispatch():
+    """led_chipset_pin_selectable and the cases of add_leds_on_pin list the same one-wire chipsets
+    (each with a clockless table row), and the NEOPIXEL case is the only one without an order
+    (FastLED fixes its wire order, as in the compile-time case of set_leds_chipset)."""
+    header = (SRC / "DataPin.h").read_text()
+    selectable = re.findall(
+        r"case LEDChipset::(\w+):", header[header.index("led_chipset_pin_selectable") :]
+    )
+    cpp = (SRC / "Led.cpp").read_text()
+    body = cpp[cpp.index("bool add_leds_on_pin(") : cpp.index("} // namespace")]
+    cases = re.findall(
+        r"case LEDChipset::(\w+):\s*return add_runtime_pin<(\w+)<D(,\s*RGB)?>>\(leds, pin\);",
+        body,
+    )
+    assert selectable and [c[0] for c in cases] == selectable
+    table = {
+        n: c == "true"
+        for n, c in re.findall(
+            r'\{\d+, LEDChipset::(\w+), "\w+", (true|false)\}',
+            (SRC / "Chipsets.h").read_text(),
+        )
+    }
+    for enum, tmpl, order in cases:
+        assert not table[enum] and tmpl == enum, enum
+        assert bool(order) == (enum != "NEOPIXEL"), enum
 
 
 @pytest.mark.unit
@@ -399,20 +455,16 @@ def test_reset_clears_mode_params_and_stops_output():
 # The first-boot wizard of 2.3.0, in source order: console calls (prompt text, menu, get_int bounds),
 # stored keys (literal values only), strip calls and waits of the colour-order calibration, and the
 # point where the found order is applied. Differences from the 2.3.0 source: the parallel-lines
-# branch stores num_led (the longest line), and the calibration first sets the plain RGB order, so
+# branch stores num_led (the longest line), the data pin is chosen (a menu) for the chipsets with a
+# pin choice and the fixed-pin confirmation comes after the chip menu, and the calibration first
+# sets the plain RGB order, so
 # calibrating an already calibrated strip finds its order again. The chip registration failure
 # message moved to Led::start_strip (checked below).
+WIZARD_PIN_MENU = "Which GPIO is the LED data line connected to?"
 WIZARD_2_3_0 = [
     (
         "print",
         "Guide: https://github.com/xewe-labs/xewe-os-modules/blob/main/modules/led/README.md",
-    ),
-    ("get_yn", "Is LED data line connected to pin GPIO_{}?"),
-    (
-        "print_header",
-        "Pins can not be changed after upload. \\nOptions:\\\\sep1. Upload the version with the "
-        "correct pin\\\\sep2. If there is no compiled version with pin that you need, set pins in Config.h and "
-        "compile yourself",
     ),
     ("get_yn", "Are you using LED with CLK line?"),
     ("store", "use_clk", "true"),
@@ -426,6 +478,15 @@ WIZARD_2_3_0 = [
     ("store", "use_clk", "false"),
     ("get_menu_choice", "What is your LED Chip?", "chipset_names"),
     ("store", "chip", "{}"),
+    ("get_menu_choice", WIZARD_PIN_MENU, "pin_names"),
+    ("store", "pin_data", "{}"),
+    ("get_yn", "Is LED data line connected to pin GPIO_{}?"),
+    (
+        "print_header",
+        "Pins can not be changed after upload. \\nOptions:\\\\sep1. Upload the version with the "
+        "correct pin\\\\sep2. If there is no compiled version with pin that you need, set pins in Config.h and "
+        "compile yourself",
+    ),
     ("get_menu_choice", "What is LED Voltage?", '{"5V", "12V", "24V"}'),
     ("store", "voltage", "5"),
     ("store", "voltage", "12"),
@@ -704,15 +765,23 @@ def test_wizard_sequence_is_2_3_0():
     assert 'os.serial.print("Shining the light", "");' in common
     if _find_golden() is not None:
         legacy = _legacy_wizard((_legacy_led_strip() / "LedStrip.cpp").read_text())
-        # not in 2.3.0: the parallel-lines num_led store (the first one) and the order reset; the
-        # guide line (the first event on both sides) names this module's README, not the 2.3.0 URL
+        # not in 2.3.0: the parallel-lines num_led store (the first one), the order reset and the
+        # data pin choice; the guide line (the first event on both sides) names this module's
+        # README, not the 2.3.0 URL. The fixed-pin confirmation moved behind the chip menu, so
+        # both sides are compared without it.
+        pin_events = {
+            WIZARD_2_3_0.index(("get_menu_choice", WIZARD_PIN_MENU, "pin_names")),
+            WIZARD_2_3_0.index(("store", "pin_data", "{}")),
+        }
+        confirm = WIZARD_2_3_0.index(("get_yn", "Is LED data line connected to pin GPIO_{}?"))
+        confirm_events = {confirm, confirm + 1}
         fixes = {
             0,
             WIZARD_2_3_0.index(("store", "num_led", "{}")),
             WIZARD_2_3_0.index(("order_reset",)),
-        }
+        } | pin_events | confirm_events
         assert legacy[0][0] == "print"
-        assert legacy[1:] == [e for i, e in enumerate(WIZARD_2_3_0) if i not in fixes]
+        assert legacy[3:] == [e for i, e in enumerate(WIZARD_2_3_0) if i not in fixes]
 
 
 @pytest.mark.unit
@@ -721,13 +790,22 @@ def test_first_boot_values_are_guarded():
     prompt removes exactly that question from the wizard and stores the build's value instead."""
     assert PROMPTS == [
         f"XEWE_LED_{k}_PROMPT"
-        for k in ("USE_CLK", "CHIP", "VOLTAGE", "LINES", "NUM_LED", "COLORDER")
+        for k in (
+            "USE_CLK",
+            "CHIP",
+            "VOLTAGE",
+            "LINES",
+            "NUM_LED",
+            "COLORDER",
+            "PIN_DATA",
+        )
     ]
     cpp = (SRC / "Led.cpp").read_text()
     full = _port_wizard(cpp)
     asked = {
         "USE_CLK": [("get_yn", "Are you using LED with CLK line?")],
         "CHIP": [("get_menu_choice", "What is your LED Chip?", "chipset_names")],
+        "PIN_DATA": [("get_menu_choice", WIZARD_PIN_MENU, "pin_names")],
         "VOLTAGE": [
             ("get_menu_choice", "What is LED Voltage?", '{"5V", "12V", "24V"}')
         ],
@@ -839,6 +917,7 @@ def test_colorder_pre_answer_skips_the_calibration_gpp(tmp_path):
         "XEWE_LED_LINES": "0",
         "XEWE_LED_NUM_LED": "60",
         "XEWE_LED_COLORDER": "2",
+        "XEWE_LED_PIN_DATA": "4",
     }
     out, body = init(every)
     assert "constexpr bool wizard_asks = false;" in out
@@ -874,15 +953,17 @@ def test_set_color_order_without_a_name_calibrates():
 
 @pytest.mark.unit
 def test_set_refuses_a_bad_voltage_before_the_core_stores_it():
-    """`$led set` is the module's own command: it asks led_voltage_refusal first (printing the
-    refusal and returning, so nothing is stored or echoed) and otherwise runs the core's set
+    """`$led set` is the module's own command: it asks led_voltage_refusal and led_pin_data_refusal
+    first (printing the refusal and returning, so nothing is stored or echoed) and otherwise runs
+    the core's set
     (apply_setting, verbose). Its description and usage are the core's, so `$led help` is unchanged.
     The texts and the write count are pinned by the engine test (test_voltage_refusal)."""
     cpp = (SRC / "Led.cpp").read_text()
     ctor = cpp[cpp.index("Led::Led(xewe::Os& host)") : cpp.index("// Settings\n")]
     m = re.search(
         r'register_command\(\{"set", "([^"]*)", "([^"]*)",\s*2,\s*\[this\]\(xewe::span<const std::string> args\) \{'
-        r"\s*const std::string refusal = led_voltage_refusal\(args\[0\], args\[1\], active_voltage\);"
+        r"\s*std::string refusal = led_voltage_refusal\(args\[0\], args\[1\], active_voltage\);"
+        r"\s*if \(refusal\.empty\(\)\)\s*refusal = led_pin_data_refusal\(args\[0\], args\[1\], pin_data\);"
         r"\s*if \(!refusal\.empty\(\)\) \{\s*os\.serial\.print\(refusal\);\s*return;\s*\}"
         r"\s*apply_setting\(args\[0\], args\[1\], true\);\s*\}\}\);",
         ctor,

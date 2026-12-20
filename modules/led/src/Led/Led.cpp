@@ -5,6 +5,7 @@
 #include "Led.h"
 
 #include <algorithm>
+#include <new>
 
 namespace {
 
@@ -26,13 +27,91 @@ private:
 
 // true while the build leaves at least one wizard question open; the pin confirmations store
 // nothing, so a build that pre-answers every value skips them as well
-#if defined(XEWE_LED_USE_CLK_PROMPT) || defined(XEWE_LED_CHIP_PROMPT) || \
-    defined(XEWE_LED_VOLTAGE_PROMPT) || defined(XEWE_LED_LINES_PROMPT) || \
-    defined(XEWE_LED_NUM_LED_PROMPT) || defined(XEWE_LED_COLORDER_PROMPT)
+#if defined(XEWE_LED_USE_CLK_PROMPT) || defined(XEWE_LED_PIN_DATA_PROMPT) || \
+    defined(XEWE_LED_CHIP_PROMPT) || defined(XEWE_LED_VOLTAGE_PROMPT) || \
+    defined(XEWE_LED_LINES_PROMPT) || defined(XEWE_LED_NUM_LED_PROMPT) || \
+    defined(XEWE_LED_COLORDER_PROMPT)
 constexpr bool wizard_asks = true;
 #else
 constexpr bool wizard_asks = false;
 #endif
+
+// FastLED's ClocklessController<PIN, T1, T2, T3, ORDER> only forwards its pin and timings to
+// fl::RmtController5, which takes them as numbers. This class does the same with a pin
+// known at runtime, so the data pin costs no extra chipset instance per pin.
+template <EOrder ORDER>
+class RuntimePinController : public CPixelLEDController<ORDER> {
+public:
+    RuntimePinController(const int pin, const int t1, const int t2, const int t3)
+        : rmt(pin, t1, t2, t3, fl::RmtController5::DMA_AUTO) {}
+
+    void init() override {}
+    uint16_t getMaxRefreshRate() const override {
+        return 800;
+    }
+
+protected:
+    void showPixels(PixelController<ORDER>& pixels) override {
+        fl::PixelIterator iterator = pixels.as_iterator(this->getRgbw());
+        rmt.loadPixelData(iterator);
+    }
+
+    void endShowLeds(void* data) override {
+        CPixelLEDController<ORDER>::endShowLeds(data);
+        rmt.showPixels();
+    }
+
+private:
+    fl::RmtController5 rmt;
+};
+
+// the timings and the wire order a FastLED chipset class passes to its ClocklessController
+template <int T1_, int T2_, int T3_, EOrder ORDER_>
+struct ClocklessTiming {
+    static constexpr int t1 = T1_, t2 = T2_, t3 = T3_;
+    static constexpr EOrder order = ORDER_;
+};
+
+template <int PIN, int T1, int T2, int T3, EOrder ORDER, int XTRA0, bool FLIP, int WAIT_TIME>
+ClocklessTiming<T1, T2, T3, ORDER> clockless_timing_of(
+    const ClocklessController<PIN, T1, T2, T3, ORDER, XTRA0, FLIP, WAIT_TIME>*);
+
+// Registers the output of the chipset class Chip (any valid pin: only its timings are read)
+// on `pin`; it lives until the device restarts, like FastLED's own static outputs.
+template <typename Chip>
+bool add_runtime_pin(CRGB* leds, const int pin) {
+    using Timing = decltype(clockless_timing_of(static_cast<const Chip*>(nullptr)));
+    auto* output = new (std::nothrow)
+        RuntimePinController<Timing::order>(pin, Timing::t1, Timing::t2, Timing::t3);
+    if (output == nullptr)
+        return false;
+    FastLED.addLeds(output, leds, XEWE_LED_NUM_LEDS_MAX).setCorrection(TypicalLEDStrip);
+    return true;
+}
+
+// The chipsets of led_chipset_pin_selectable on the data pin `pin`, with the settings of their
+// compile-time case in set_leds_chipset (RGB order on the wire, NEOPIXEL's fixed GRB).
+bool add_leds_on_pin(CRGB* leds, const LEDChipset chipset, const int pin) {
+    constexpr int D = XEWE_LED_PIN_DATA;
+    switch (chipset) {
+    case LEDChipset::NEOPIXEL:
+        return add_runtime_pin<NEOPIXEL<D>>(leds, pin);
+    case LEDChipset::SK6812:
+        return add_runtime_pin<SK6812<D, RGB>>(leds, pin);
+    case LEDChipset::WS2811:
+        return add_runtime_pin<WS2811<D, RGB>>(leds, pin);
+    case LEDChipset::WS2812:
+        return add_runtime_pin<WS2812<D, RGB>>(leds, pin);
+    case LEDChipset::WS2812B:
+        return add_runtime_pin<WS2812B<D, RGB>>(leds, pin);
+    case LEDChipset::WS2813:
+        return add_runtime_pin<WS2813<D, RGB>>(leds, pin);
+    case LEDChipset::WS2815:
+        return add_runtime_pin<WS2815<D, RGB>>(leds, pin);
+    default:
+        return false;
+    }
+}
 
 } // namespace
 
@@ -41,6 +120,7 @@ static_assert(XEWE_LED_VOLTAGE == 5 || XEWE_LED_VOLTAGE == 12 || XEWE_LED_VOLTAG
     "XEWE_LED_VOLTAGE must be 5, 12 or 24");
 static_assert(
     XEWE_LED_NUM_LED <= XEWE_LED_NUM_LEDS_MAX, "XEWE_LED_NUM_LED exceeds XEWE_LED_NUM_LEDS_MAX");
+static_assert(XEWE_LED_PIN_DATA >= 0 && XEWE_LED_PIN_DATA <= 48, "XEWE_LED_PIN_DATA: GPIO 0..48");
 
 // =============================================================================
 // Constructor
@@ -70,10 +150,13 @@ Led::Led(xewe::Os& host)
         command_slots[i].attach();
     }
     // `$led set` (registered here, so the core does not add its own): a voltage other than 5, 12
-    // or 24 is refused before the core stores and echoes it; everything else is the core's `set`
+    // or 24 and a data pin the build does not allow are refused before the core stores and echoes
+    // them; everything else is the core's `set`
     register_command({"set", "Set a setting: validated, applied, saved", "$led set <key> <value>",
         2, [this](xewe::span<const std::string> args) {
-            const std::string refusal = led_voltage_refusal(args[0], args[1], active_voltage);
+            std::string refusal = led_voltage_refusal(args[0], args[1], active_voltage);
+            if (refusal.empty())
+                refusal = led_pin_data_refusal(args[0], args[1], pin_data);
             if (!refusal.empty()) {
                 os.serial.print(refusal);
                 return;
@@ -91,6 +174,9 @@ xewe::Settings Led::settings() const {
             "use_clk", XEWE_LED_USE_CLK, "LED has a clock line (status only)"),
         xewe::setting<&Led::chip>("chip", 0, LED_CHIPSET_COUNT - 1, XEWE_LED_CHIP,
             "LED chipset id 0..45 (README), applied at boot", xewe::SettingDef::RESTART),
+        xewe::setting<&Led::pin_data>("pin_data", 0, 48, XEWE_LED_PIN_DATA,
+            "LED data GPIO, one of the build's allowed pins (README), applied at boot",
+            xewe::SettingDef::RESTART),
         xewe::setting<&Led::voltage>(
             "voltage", 5, 24, XEWE_LED_VOLTAGE, "Strip voltage, 5, 12 or 24 V (power estimate)"),
         xewe::setting<&Led::lines>("lines", 0, XEWE_LED_NUM_LEDS_MAX, XEWE_LED_LINES,
@@ -144,7 +230,7 @@ void Led::schema_extra(xewe::SchemaOut& out) const {
     out.row(std::string("\"key\":\"state\",\"group\":\"live\",\"type\":\"bool\",\"value\":") +
         (engine.get_state() ? "true" : "false") + ",\"set\":\"$led set_state <0|1>\"");
     out.row("\"key\":\"mode_id\",\"group\":\"live\",\"type\":\"u8\",\"value\":" +
-        std::to_string(engine.get_current_mode_id()) + ",\"set\":\"$led set_mode <0-6>\"");
+        std::to_string(engine.get_current_mode_id()) + ",\"set\":\"$led set_mode <0-7>\"");
     const std::string group = "mode:" + std::string(engine.get_current_mode_name());
     for (const auto& p : engine.get_current_mode_params()) {
         out.row("\"key\":\"" + p.key + "\",\"group\":\"" + group + "\",\"type\":\"u16\",\"min\":" +
@@ -172,18 +258,9 @@ void Led::begin_routines_init() {
         "Guide: https://github.com/xewe-labs/xewe-os-modules/blob/main/modules/led/README.md");
 
     // Each value is asked only while its XEWE_LED_<KEY>_PROMPT is defined (Config.h); otherwise the
-    // build's value is stored without a question. A "no" to a pin question prints how to change
-    // the pins and the setup continues: wrong pins show no colours in the calibration, whose
-    // "Other" answer restarts into this wizard.
-    if (wizard_asks &&
-        !os.serial.get_yn(
-            "Is LED data line connected to pin GPIO_" + std::to_string(XEWE_LED_PIN_DATA) + "?")) {
-        os.serial.print_header(
-            "Pins can not be changed after upload. \nOptions:\\sep1. Upload the version with the "
-            "correct pin\\sep2. If there is no compiled version with pin that you need, set pins "
-            "in Config.h and compile yourself");
-    }
-
+    // build's value is stored without a question. A "no" to a fixed pin question prints how to
+    // change the pins and the setup continues: wrong pins show no colours in the calibration,
+    // whose "Other" answer restarts into this wizard.
 #ifdef XEWE_LED_USE_CLK_PROMPT
     const bool clocked = os.serial.get_yn("Are you using LED with CLK line?");
 #else
@@ -216,6 +293,34 @@ void Led::begin_routines_init() {
     const uint8_t selected_chip_id = XEWE_LED_CHIP;
 #endif
     apply_setting("chip", std::to_string(selected_chip_id));
+
+    // the data pin is chosen for the chipsets that have a pin choice; the others confirm the
+    // build's pin
+    const LEDChipset selected_chipset =
+        LED_CHIPSET_TABLE[selected_chip_id < LED_CHIPSET_COUNT ? selected_chip_id : 0].value;
+    if (led_chipset_pin_selectable(selected_chipset)) {
+#ifdef XEWE_LED_PIN_DATA_PROMPT
+        const std::vector<int> pin_choices = led_pin_choices();
+        std::vector<std::string> pin_names;
+        for (const int p : pin_choices) {
+            pin_names.push_back("GPIO_" + std::to_string(p));
+        }
+        const int selected_pin = pin_choices[os.serial.get_menu_choice(
+                                                 "Which GPIO is the LED data line connected to?",
+                                                 pin_names) -
+            1];
+        apply_setting("pin_data", std::to_string(selected_pin));
+#else
+        apply_setting("pin_data", std::to_string(XEWE_LED_PIN_DATA));
+#endif
+    } else if (wizard_asks &&
+        !os.serial.get_yn(
+            "Is LED data line connected to pin GPIO_" + std::to_string(XEWE_LED_PIN_DATA) + "?")) {
+        os.serial.print_header(
+            "Pins can not be changed after upload. \nOptions:\\sep1. Upload the version with the "
+            "correct pin\\sep2. If there is no compiled version with pin that you need, set pins "
+            "in Config.h and compile yourself");
+    }
     start_strip();
 
 #ifdef XEWE_LED_VOLTAGE_PROMPT
@@ -399,6 +504,9 @@ std::string Led::status(const bool verbose) const {
         LedStatusInput in;
         in.use_clk = use_clk;
         in.chip = chip;
+        in.pin_data = active_data_pin;
+        in.pin_note = led_pin_note(LED_CHIPSET_TABLE[chip < LED_CHIPSET_COUNT ? chip : 0].value,
+            pin_data);
         in.voltage = voltage;
         in.lines = lines;
         in.line_lengths = read_line_lengths();
@@ -585,8 +693,13 @@ void Led::load_mode_params() {
 bool Led::start_strip() {
     const LEDChipsetEntry& entry = LED_CHIPSET_TABLE[chip < LED_CHIPSET_COUNT ? chip : 0];
 
-    // the clock pin is claimed only for the clocked chipsets
-    data_pin_claimed = xewe::pins::claim(XEWE_LED_PIN_DATA, id.c_str());
+    // the data pin is the stored one for a chipset with a pin choice; the clock pin is claimed
+    // only for the clocked chipsets
+    active_data_pin = led_pin_effective(entry.value, pin_data);
+    const std::string pin_note = led_pin_note(entry.value, pin_data);
+    if (!pin_note.empty())
+        os.serial.print("! Led: " + pin_note);
+    data_pin_claimed = xewe::pins::claim(active_data_pin, id.c_str());
     clock_pin_claimed =
         data_pin_claimed && entry.clocked && xewe::pins::claim(XEWE_LED_PIN_CLOCK, id.c_str());
     if (!data_pin_claimed || (entry.clocked && !clock_pin_claimed)) {
@@ -606,7 +719,7 @@ bool Led::start_strip() {
 
 void Led::release_pins() {
     if (data_pin_claimed)
-        xewe::pins::release(XEWE_LED_PIN_DATA, id.c_str());
+        xewe::pins::release(active_data_pin, id.c_str());
     if (clock_pin_claimed)
         xewe::pins::release(XEWE_LED_PIN_CLOCK, id.c_str());
     data_pin_claimed = false;
@@ -616,12 +729,15 @@ void Led::release_pins() {
 // FastLED takes the chipset and the pins as template arguments: every chipset is instantiated
 // with the compile-time pins and the stored one is registered once per boot, always for the full
 // buffer, RGB order on the wire (the colour order is applied in software) and TypicalLEDStrip
-// correction. Changing the chip, the pins or the buffer size needs a restart.
+// correction. The chipsets with a pin choice go through add_leds_on_pin instead, on the stored
+// data pin. Changing the chip, the pins or the buffer size needs a restart.
 bool Led::set_leds_chipset(const LEDChipset chipset) {
     constexpr int D = XEWE_LED_PIN_DATA;
     constexpr int C = XEWE_LED_PIN_CLOCK;
     constexpr int N = XEWE_LED_NUM_LEDS_MAX;
     CRGB* leds = engine.pixels();
+    if (led_chipset_pin_selectable(chipset))
+        return add_leds_on_pin(leds, chipset, active_data_pin);
     switch (chipset) {
     case LEDChipset::APA102:
         FastLED.addLeds<APA102, D, C, RGB>(leds, N).setCorrection(TypicalLEDStrip);
@@ -835,6 +951,7 @@ void Led::render_task() {
         }
         FastLED.show();
 
+        engine.flush_lazy_saves(false);
         count_frame();
     }
 

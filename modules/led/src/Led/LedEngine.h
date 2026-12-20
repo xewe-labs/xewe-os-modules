@@ -28,6 +28,7 @@
 #include <Arduino.h>
 #include <FastLED.h>
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -59,6 +60,10 @@ public:
     // the render lock; must be recursive within one task (sections nest)
     virtual void lock() {}
     virtual void unlock() {}
+    // the clock of the lazy colour store (flush_lazy_saves), ms
+    virtual uint32_t now_ms() {
+        return millis();
+    }
 };
 
 // what `$led status` shows that the engine does not hold itself
@@ -71,6 +76,7 @@ struct LedStatusInput {
     uint16_t fps = 0;
     int pin_data = XEWE_LED_PIN_DATA;
     int pin_clock = XEWE_LED_PIN_CLOCK;
+    std::string pin_note; // why the stored data pin is not the one in use, "" when it is
 };
 
 class LedEngine {
@@ -101,6 +107,9 @@ public:
         const uint8_t mode, const uint16_t length, const void* origin);
 
     // ---- colour
+    // A mode that follows colour changes itself (Mode::retarget_rgb) is not rebuilt by them, and
+    // the colour is stored lazily: the `rgb` blob and the mode's hue/sat parameters are written
+    // by flush_lazy_saves, at most once per XEWE_LED_LAZY_SAVE_S, and before a mode change.
     void set_rgb(const std::array<uint8_t, 3> new_rgb);
     void set_rgb(const uint8_t r, const uint8_t g, const uint8_t b);
 
@@ -134,6 +143,11 @@ public:
     void turn_on();
     void turn_off();
     bool get_state() const;
+
+    // Writes the colour a gliding mode has not stored yet (see set_rgb): when `force`, or when
+    // XEWE_LED_LAZY_SAVE_S have passed since the last write. The render task calls it every
+    // frame, outside the lock; the writes run after the lock is released.
+    void flush_lazy_saves(bool force);
 
     // ---- mode
     void set_mode(const uint8_t new_mode);
@@ -261,6 +275,10 @@ private:
     std::vector<Effect> pending_effects;
 
     CRGB leds[XEWE_LED_NUM_LEDS_MAX];
+
+    std::atomic<bool> lazy_pending{false};
+    std::array<uint8_t, 3> lazy_rgb{};
+    uint32_t lazy_last_ms = 0;
 
     uint16_t num_led{XEWE_LED_NUM_LEDS_MAX};
     uint8_t color_order_index = 0;

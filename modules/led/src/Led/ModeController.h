@@ -4,7 +4,8 @@
 //
 // Owns the running mode, builds a new instance on every mode, colour or parameter change and
 // cross-fades from the old output to the new one over the transition time (FastLED blend, linear
-// in AsyncTimer progress). Mode parameters are read from and written to a ModeParamStore.
+// in AsyncTimer progress). A mode that follows colour changes itself (Mode::retarget_rgb) is not
+// rebuilt by them. Mode parameters are read from and written to a ModeParamStore.
 #pragma once
 
 #include <algorithm>
@@ -45,8 +46,15 @@ public:
     // Mode Management
     void set_mode(const uint8_t mode_id, const std::map<std::string, uint16_t>& params = {});
     bool set_mode_param(std::string_view key, uint16_t value);
-    void set_rgb(const std::array<uint8_t, 3> new_rgb);
-    void set_hsv(const std::array<uint8_t, 3> new_hsv);
+    // true when the running mode followed the colour itself (Mode::retarget_rgb): nothing was
+    // rebuilt, and its hue/sat parameters are stored later (flush_lazy_params); false: the mode
+    // was rebuilt with the new colour and the parameters stored
+    bool set_rgb(const std::array<uint8_t, 3> new_rgb);
+    bool set_hsv(const std::array<uint8_t, 3> new_hsv);
+
+    // stores the parameters a mode that follows colours itself has changed since the last store;
+    // a mode change does it first
+    void flush_lazy_params();
 
     bool adj_mode_param(std::string_view key, int32_t value_delta);
 
@@ -89,6 +97,7 @@ private:
     std::array<CRGB, XEWE_LED_NUM_LEDS_MAX> buffer_old;
 
     bool buffer_old_static_flag;
+    bool lazy_params_dirty = false;
 
     ModeParamStore& store;
 };

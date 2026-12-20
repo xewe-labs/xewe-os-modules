@@ -61,6 +61,13 @@ public:
     virtual void loop(CRGB* leds, uint16_t num_leds) = 0;
     virtual std::array<uint8_t, 3> get_rgb() = 0;
 
+    // A mode that follows colour changes itself (gliding to the new colour without being rebuilt)
+    // takes them here and returns true; it keeps its hue and sat parameters in step. false (the
+    // default): the caller rebuilds the mode with the new hue/sat values. retarget_hsv takes a
+    // hue and a saturation (full value) and keeps exactly those two parameters.
+    virtual bool retarget_rgb(const std::array<uint8_t, 3>& rgb);
+    virtual bool retarget_hsv(uint8_t hue, uint8_t sat);
+
     // getters
     uint8_t get_id() const;
     std::string_view get_name() const;
@@ -71,5 +78,8 @@ public:
     uint16_t get_param(std::string_view key) const;
 
 protected:
+    // sets the live value of a parameter (a name the mode does not have is ignored); no clamping
+    void set_param_value(std::string_view name, uint16_t value);
+
     ModeConfig config;
 };

@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "../../src/Led/Chipsets.h"
+#include "../../src/Led/DataPin.h"
 #include "../../src/Led/LedCommands.h"
 #include "../../src/Led/LedEngine.h"
 #include "../../src/Led/ModeController.h"
@@ -89,6 +90,9 @@ static std::string str(uint16_t v) {
 }
 static std::string str(const std::array<uint8_t, 3>& v) {
     return std::to_string(v[0]) + "," + std::to_string(v[1]) + "," + std::to_string(v[2]);
+}
+static std::string str(const CRGB& c) {
+    return std::to_string(c.r) + "," + std::to_string(c.g) + "," + std::to_string(c.b);
 }
 static std::string str(const std::vector<std::string>& v) {
     std::string o;
@@ -527,13 +531,15 @@ static void test_mode_commands() {
         CHECK_EQ(f.l.ev.back(), "M0@cli");
     }
     {
-        // adj_mode: 6 + 1 = 7 (unknown, mode 0 runs, 7 stored), then sync_mode(0) rewrites 0
-        Fx f(60, 6);
+        // adj_mode: 7 + 1 = 8 (unknown, mode 0 runs, 8 stored), then sync_mode(0) rewrites 0
+        Fx f(60, 7);
+        f.e.flush_lazy_saves(true); // the colour the gliding mode has not stored yet
+        f.clear();
         f.run("adj_mode 1");
         CHECK_EQ(f.e.get_current_mode_id(), uint8_t(0));
         CHECK_EQ(f.l.ev.size(), 3ul);
         CHECK_EQ(f.l.ev[2], "M0@cli");
-        CHECK_EQ(f.io.writes[1], "mode_id=7");
+        CHECK_EQ(f.io.writes[1], "mode_id=8");
         CHECK_EQ(f.io.writes.back(), "mode_id=0");
         f.clear();
         f.run("adj_mode -1"); // 0 - 1 clamps at 0, no wrap down
@@ -857,10 +863,10 @@ static void test_tables() {
     for (int i = 0; i < 6; ++i)
         CHECK_EQ(std::string(LED_COLOR_ORDERS[i]), std::string(orders[i]));
 
-    const char* modes[7] = {"Solid", "Color Fade", "Color Fade Two Zone", "Brightness Fade",
-        "Pulse", "Rainbow", "Christmas Lights"};
+    const char* modes[8] = {"Solid", "Color Fade", "Color Fade Two Zone", "Brightness Fade",
+        "Pulse", "Rainbow", "Christmas Lights", "Brightness Fade HF"};
     auto& reg = ModeRegistry::get_registry();
-    CHECK_EQ(reg.size(), 7ul);
+    CHECK_EQ(reg.size(), 8ul);
     uint8_t expect_id = 0;
     for (const auto& [id, factory] : reg) {
         CHECK_EQ(id, expect_id);
@@ -1056,6 +1062,11 @@ static void test_mode_tables_literal() {
             {{"speed", "Speed", 1, 20, 5, 1, 'b'}, {"density", "Density", 1, 30, 10, 1, 'a'}}},
         {6, "Christmas Lights",
             {{"density", "Density", 1, 10, 1, 1, 'b'}, {"speed", "Flicker", 0, 20, 5, 1, 'a'}}},
+        {7, "Brightness Fade HF",
+            {{"hue", "Hue", 0, 255, 0, 1, 'b'}, {"sat", "Saturation", 0, 255, 255, 1, 'b'},
+                {"glide_ms", "Glide", 0, 10000, 1500, 100, 'a'},
+                {"speed", "Speed", 1, 50, 2, 1, 'a'}, {"noise_step", "Density", 1, 255, 10, 1, 'a'},
+                {"min_bright", "Min Brightness", 0, 255, 10, 1, 'a'}}},
     };
     auto& reg = ModeRegistry::get_registry();
     CHECK_EQ(reg.size(), modes.size());
@@ -1088,7 +1099,7 @@ static void test_mode_tables_literal() {
             ++n_params;
         }
     }
-    CHECK_EQ(n_params, 27u);
+    CHECK_EQ(n_params, 33u);
 
     // the /modes JSON of a device after boot (Solid green: hue 85 and sat 255 live; the other
     // modes show their defaults)
@@ -1155,7 +1166,20 @@ static void test_mode_tables_literal() {
         "{\"key\":\"density\",\"display_name\":\"Density\",\"min\":1,\"max\":10,\"step\":1,"
         "\"value\":1,\"type\":\"b\"},"
         "{\"key\":\"speed\",\"display_name\":\"Flicker\",\"min\":0,\"max\":20,\"step\":1,"
-        "\"value\":5,\"type\":\"a\"}]}]";
+        "\"value\":5,\"type\":\"a\"}]},"
+        "{\"id\":7,\"name\":\"Brightness Fade HF\",\"params\":["
+        "{\"key\":\"hue\",\"display_name\":\"Hue\",\"min\":0,\"max\":255,\"step\":1,"
+        "\"value\":0,\"type\":\"b\"},"
+        "{\"key\":\"sat\",\"display_name\":\"Saturation\",\"min\":0,\"max\":255,"
+        "\"step\":1,\"value\":255,\"type\":\"b\"},"
+        "{\"key\":\"glide_ms\",\"display_name\":\"Glide\",\"min\":0,\"max\":10000,"
+        "\"step\":100,\"value\":1500,\"type\":\"a\"},"
+        "{\"key\":\"speed\",\"display_name\":\"Speed\",\"min\":1,\"max\":50,\"step\":1,"
+        "\"value\":2,\"type\":\"a\"},"
+        "{\"key\":\"noise_step\",\"display_name\":\"Density\",\"min\":1,\"max\":255,"
+        "\"step\":1,\"value\":10,\"type\":\"a\"},"
+        "{\"key\":\"min_bright\",\"display_name\":\"Min Brightness\",\"min\":0,"
+        "\"max\":255,\"step\":1,\"value\":10,\"type\":\"a\"}]}]";
     CHECK_EQ(f.e.get_all_modes_json(), want_json);
 }
 
@@ -1369,7 +1393,8 @@ static void test_colour_params_in_range() {
             for (const auto& p : mc.get_current_mode_params()) {
                 const uint16_t v = mc.get_current_mode_param(p.key);
                 out_of_range += (v < p.min_value || v > p.max_value) ? 1 : 0;
-                out_of_range += (store.values[{id, p.key}] != v) ? 1 : 0;
+                // the gliding mode stores a followed colour lazily (test_glide_mode)
+                out_of_range += (id != 7 && store.values[{id, p.key}] != v) ? 1 : 0;
             }
         }
     }
@@ -1512,6 +1537,225 @@ static void test_voltage_refusal() {
     }
 }
 
+// ---------------------------------------------------------------------------------------------
+// 17. The runtime data pin (host build: the ESP32-C3 list of Config.h, default pin 4)
+// ---------------------------------------------------------------------------------------------
+static void test_data_pin() {
+    CHECK(led_pin_choices() == (std::vector<int>{0, 1, 3, 4, 5, 6, 7, 10}));
+    CHECK_EQ(led_pin_choices_text(), std::string("0, 1, 3, 4, 5, 6, 7, 10"));
+    // strapping (2, 8, 9), flash (11-17), USB (18, 19) and UART0 (20, 21) pins of the C3 are out
+    for (int pin : {2, 8, 9, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 48, -1})
+        CHECK(!led_pin_allowed(pin));
+    for (int pin : {0, 1, 3, 4, 5, 6, 7, 10})
+        CHECK(led_pin_allowed(pin));
+
+    // the one-wire WS281x / SK6812 chipsets have the choice, no other does
+    int selectable = 0;
+    for (const auto& entry : LED_CHIPSET_TABLE) {
+        const bool pick = led_chipset_pin_selectable(entry.value);
+        selectable += pick ? 1 : 0;
+        CHECK(!pick || !entry.clocked);
+    }
+    CHECK_EQ(selectable, 7);
+    for (const auto chip : {LEDChipset::NEOPIXEL, LEDChipset::SK6812, LEDChipset::WS2811,
+             LEDChipset::WS2812, LEDChipset::WS2812B, LEDChipset::WS2813, LEDChipset::WS2815})
+        CHECK(led_chipset_pin_selectable(chip));
+
+    // the pin in use: the stored one when the chipset has a choice and the build allows it
+    CHECK_EQ(led_pin_effective(LEDChipset::WS2812B, 6), 6);
+    CHECK_EQ(led_pin_effective(LEDChipset::WS2812B, 4), 4);
+    CHECK_EQ(led_pin_effective(LEDChipset::WS2812B, 2), XEWE_LED_PIN_DATA); // not allowed
+    CHECK_EQ(led_pin_effective(LEDChipset::APA102, 6), XEWE_LED_PIN_DATA); // fixed pin
+    CHECK_EQ(led_pin_effective(LEDChipset::WS2801, 6), XEWE_LED_PIN_DATA);
+
+    // the status note: empty when the stored pin is used or is the build's pin anyway
+    CHECK_EQ(led_pin_note(LEDChipset::WS2812B, 6), std::string());
+    CHECK_EQ(led_pin_note(LEDChipset::APA102, XEWE_LED_PIN_DATA), std::string());
+    CHECK_EQ(led_pin_note(LEDChipset::WS2812B, 2),
+        std::string("pin_data 2 is not allowed in this build (0, 1, 3, 4, 5, 6, 7, 10); using the "
+                    "build's pin"));
+    CHECK_EQ(led_pin_note(LEDChipset::APA102, 6),
+        std::string("pin_data 6 is not used: this chipset keeps the build's pin"));
+
+    // `$led set pin_data`: an allowed pin passes (the core stores and echoes it), a pin the build
+    // does not allow is refused with the kept one; what the core refuses itself is left to it
+    const std::string bad = "! Led: pin_data must be one of 0, 1, 3, 4, 5, 6, 7, 10; kept ";
+    CHECK_EQ(led_pin_data_refusal("pin_data", "2", 4), bad + "4");
+    CHECK_EQ(led_pin_data_refusal("pin_data", " 21 ", 6), bad + "6");
+    CHECK_EQ(led_pin_data_refusal("pin_data", "48", 6), bad + "6");
+    for (const char* ok : {"0", "6", " 7 ", "10"})
+        CHECK_EQ(led_pin_data_refusal("pin_data", ok, 4), std::string());
+    for (const char* core_error : {"49", "-1", "abc", "", "6.5", "300"})
+        CHECK_EQ(led_pin_data_refusal("pin_data", core_error, 4), std::string());
+    CHECK_EQ(led_pin_data_refusal("chip", "2", 4), std::string());
+    CHECK_EQ(led_pin_data_refusal("Pin_data", "2", 4), std::string());
+
+    // `$led status` shows the pin in use and, when it is not the stored one, why
+    Fx f(60, 0, {255, 0, 0}, 50, false);
+    LedStatusInput in;
+    in.chip = 41;
+    in.pin_data = 6;
+    std::string text = f.e.status_text(in);
+    CHECK(text.find("    Data Pin:         GPIO_6\n    Voltage:") != std::string::npos);
+    CHECK(text.find("Pin Note") == std::string::npos);
+    in.pin_data = 4;
+    in.pin_note = led_pin_note(LEDChipset::WS2812B, 2);
+    text = f.e.status_text(in);
+    CHECK(text.find("    Data Pin:         GPIO_4\n"
+                    "    Pin Note:         pin_data 2 is not allowed") != std::string::npos);
+}
+
+// ---------------------------------------------------------------------------------------------
+// 18. Brightness Fade HF (id 7): a colour change only retargets, and the colour glides
+// ---------------------------------------------------------------------------------------------
+// the mode's output pixel 0 after `ms` of 20 ms frames' worth of time, rendered in `step` ms steps
+static CRGB hf_pixel_after(ModeController& mc, std::vector<CRGB>& buf, uint32_t ms, uint32_t step) {
+    for (uint32_t t = 0; t < ms; t += step) {
+        host::advance_millis(step);
+        mc.loop();
+    }
+    return buf[0];
+}
+
+static void test_glide_mode() {
+    {
+        // a colour change retargets: no rebuild, no store write; the target is the colour
+        MemStore store;
+        std::vector<CRGB> buf(XEWE_LED_NUM_LEDS_MAX);
+        host::set_millis(10000);
+        ModeController mc(buf.data(), 60, 900, store);
+        mc.set_mode(7, {{"min_bright", 255}, {"glide_ms", 1000}, {"hue", 0}, {"sat", 255}});
+        hf_pixel_after(mc, buf, 1000, 20); // the 900 ms cross-fade from black ends
+        const int commits = store.commits;
+        CHECK(mc.set_rgb({0, 0, 255}));
+        CHECK_EQ(store.commits, commits);
+        CHECK_EQ(mc.get_current_mode_id(), uint8_t(7));
+        CHECK_EQ(mc.get_rgb(), (std::array<uint8_t, 3>{0, 0, 255}));
+        // hue and sat follow, from the colour
+        CHECK_EQ(mc.get_current_mode_param("hue"), uint16_t(r2h({0, 0, 255})[0]));
+        CHECK_EQ(mc.get_current_mode_param("sat"), uint16_t(r2h({0, 0, 255})[1]));
+        // set_hsv keeps exactly its hue and sat
+        CHECK(mc.set_hsv({10, 200, 90}));
+        CHECK_EQ(mc.get_current_mode_param("hue"), uint16_t(10));
+        CHECK_EQ(mc.get_current_mode_param("sat"), uint16_t(200));
+        CHECK_EQ(mc.get_rgb(), h2r(10, 200, 255));
+        CHECK_EQ(store.commits, commits);
+        // the parameters are stored once the controller is asked to (a mode change does it first)
+        mc.flush_lazy_params();
+        CHECK_EQ(store.commits, commits + 1);
+        CHECK_EQ((store.values[{7, "hue"}]), uint16_t(10));
+        mc.flush_lazy_params(); // nothing new
+        CHECK_EQ(store.commits, commits + 1);
+        // another mode is rebuilt by the colour, as before
+        mc.set_mode(0);
+        CHECK(!mc.set_rgb({1, 2, 3}));
+        CHECK(!mc.set_hsv({1, 2, 3}));
+    }
+    {
+        // an unflushed colour is stored by the mode change that leaves the mode
+        MemStore store;
+        std::vector<CRGB> buf(XEWE_LED_NUM_LEDS_MAX);
+        host::set_millis(10000);
+        ModeController mc(buf.data(), 60, 900, store);
+        mc.set_mode(7);
+        mc.set_rgb({0, 255, 0});
+        mc.set_mode(0);
+        CHECK_EQ((store.values[{7, "hue"}]), uint16_t(r2h({0, 255, 0})[0]));
+    }
+    {
+        // the glide: shown = target + (start - target) * e^(-t / glide), whatever the frame rate
+        for (const uint32_t step : {5u, 20u, 100u}) {
+            MemStore store;
+            std::vector<CRGB> buf(XEWE_LED_NUM_LEDS_MAX);
+            host::set_millis(10000);
+            ModeController mc(buf.data(), 60, 900, store);
+            mc.set_mode(7, {{"min_bright", 255}, {"glide_ms", 1000}, {"hue", 0}, {"sat", 255}});
+            hf_pixel_after(mc, buf, 1000, step);
+            CHECK_EQ(buf[0], CRGB(255, 0, 0));
+            mc.set_rgb({0, 0, 255});
+            const CRGB one_tau = hf_pixel_after(mc, buf, 1000, step); // e^-1 of the way left
+            CHECK(std::abs(int(one_tau.r) - 94) <= 2); // 255 * e^-1
+            CHECK(std::abs(int(one_tau.b) - 161) <= 2); // 255 * (1 - e^-1)
+            CHECK_EQ(one_tau.g, uint8_t(0));
+            const CRGB end = hf_pixel_after(mc, buf, 10000, step);
+            CHECK_EQ(end, CRGB(0, 0, 255)); // ends exactly on the target
+        }
+    }
+    {
+        // glide 0 snaps; a mid-grey keeps its exact value through the 16-bit scaling
+        MemStore store;
+        std::vector<CRGB> buf(XEWE_LED_NUM_LEDS_MAX);
+        host::set_millis(10000);
+        ModeController mc(buf.data(), 60, 900, store);
+        mc.set_mode(7, {{"min_bright", 255}, {"glide_ms", 0}});
+        hf_pixel_after(mc, buf, 1000, 20);
+        mc.set_rgb({100, 37, 201});
+        CHECK_EQ(hf_pixel_after(mc, buf, 20, 20), CRGB(100, 37, 201));
+    }
+    {
+        // the shimmer: brightness runs between min_bright and full, per pixel, from noise that
+        // keeps running (the same moves with and without a colour change end in the same frame)
+        std::vector<CRGB> frames[2];
+        for (int run = 0; run < 2; ++run) {
+            MemStore store;
+            std::vector<CRGB> buf(XEWE_LED_NUM_LEDS_MAX);
+            host::set_millis(10000);
+            ModeController mc(buf.data(), 60, 900, store);
+            mc.set_mode(7, {{"min_bright", 20}, {"glide_ms", 0}, {"hue", 0}, {"sat", 0}});
+            hf_pixel_after(mc, buf, 1000, 20);
+            for (int frame = 0; frame < 100; ++frame) {
+                if (run == 1 && frame == 50)
+                    mc.set_rgb({255, 255, 255}); // the same colour again: a retarget, not a rebuild
+                host::advance_millis(20);
+                mc.loop();
+            }
+            frames[run].assign(buf.begin(), buf.begin() + 60);
+        }
+        CHECK(frames[0] == frames[1]);
+        uint8_t lo = 255, hi = 0;
+        for (const CRGB& c : frames[0]) {
+            lo = std::min(lo, c.r);
+            hi = std::max(hi, c.r);
+            CHECK(c.r == c.g && c.g == c.b); // white stays white: no hue step
+        }
+        CHECK(lo >= 20 && hi > lo + 40);
+    }
+    {
+        // through the strip: a colour change writes nothing; the colour is stored lazily
+        Fx f(60, 7, {255, 0, 0}, 255, true);
+        const int commits = f.store.commits;
+        f.run("set_rgb 0 0 255");
+        f.run("set_hsv 100 255 255");
+        CHECK(f.io.writes.empty()); // no `rgb` write per change
+        CHECK_EQ(f.store.commits, commits);
+        CHECK_EQ(f.e.get_current_mode_id(), uint8_t(7));
+        CHECK_EQ(f.e.get_rgb(), h2r(100, 255, 255)); // the target
+        // listeners still hear every change
+        CHECK_EQ(f.l.ev.size(), 2ul);
+        f.e.flush_lazy_saves(false); // the 60 s since the last write have not passed
+        CHECK(f.io.writes.empty());
+        host::advance_millis(XEWE_LED_LAZY_SAVE_S * 1000u + 1);
+        f.e.flush_lazy_saves(false);
+        CHECK_EQ(f.io.writes, V({"rgb=" + str(h2r(100, 255, 255))}));
+        CHECK_EQ(f.store.commits, commits + 1);
+        CHECK_EQ((f.store.values[{7, "hue"}]), uint16_t(100));
+        f.clear();
+        f.e.flush_lazy_saves(false); // nothing pending
+        CHECK(f.io.writes.empty());
+        // a change inside the window waits; a mode change stores it at once
+        f.run("set_rgb 255 0 0");
+        f.e.flush_lazy_saves(false);
+        CHECK(f.io.writes.empty());
+        f.run("set_mode 0");
+        CHECK(f.io.writes.size() >= 1 && f.io.writes[0] == "rgb=255,0,0");
+        CHECK_EQ((f.store.values[{7, "hue"}]), uint16_t(r2h({255, 0, 0})[0]));
+        // in another mode every change is written as before
+        f.clear();
+        f.run("set_rgb 1 2 3");
+        CHECK_EQ(f.io.writes, V({"rgb=1,2,3"}));
+    }
+}
+
 int main() {
     test_command_table();
     test_arg_parsing();
@@ -1529,6 +1773,8 @@ int main() {
     test_colour_params_in_range();
     test_calibration_twice_on_grb();
     test_voltage_refusal();
+    test_data_pin();
+    test_glide_mode();
     if (g_failures == 0)
         std::printf("PASSED: %d check(s), 0 failure(s)\n", g_checks);
     else

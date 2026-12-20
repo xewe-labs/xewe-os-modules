@@ -4,7 +4,7 @@
 
 Hardware preconditions: provisioned board with the led setup wizard completed (chip, voltage,
 length and colour order answered; `xewe provision` only answers y/n prompts, so the wizard's menus
-are answered by hand once), a strip on XEWE_LED_PIN_DATA (no strip still runs every test;
+are answered by hand once), a strip on the stored `pin_data` (no strip still runs every test;
 nothing here reads the light back). Each test restores what it changes. The last test,
 `test_reset_runs_wizard`, wipes the led settings and answers the wizard again; it runs only with
 XEWE_TEST_LED_RESET=1.
@@ -19,6 +19,9 @@ from xewe.board.serialio import BOOT_READY, wait_for_banner
 
 ID = "led"
 NAME = "Led"  # module.properties name == C++ name argument
+# chipset ids whose data pin is a setting (the wizard shows a menu of pins): NEOPIXEL, SK6812,
+# WS2811, WS2812, WS2812B, WS2813, WS2815
+PIN_CHOICE_CHIPS = {16, 19, 38, 40, 41, 42, 43}
 INPUT = (
     r"^(?:\(y/n\) )?> $"  # the input line of a firmware prompt; answer only after it
 )
@@ -89,6 +92,7 @@ def test_status(serial):
 def test_settings_table(serial):
     serial.command(f"${ID} get num_led", expect=r"num_led=\d+", timeout=5)
     serial.command(f"${ID} get chip", expect=r"chip=\d+", timeout=5)
+    serial.command(f"${ID} get pin_data", expect=r"pin_data=\d+", timeout=5)
     serial.command(f"${ID} schema", expect=r'\{"end":"led","count":\d+\}', timeout=5)
 
 
@@ -183,7 +187,7 @@ def test_render_task_runs(serial):
 def test_reset_runs_wizard(serial):
     # LAST in this file: `$led reset` wipes the led namespace (settings and mode parameters),
     # restarts, and the setup wizard asks again; the answers and the commands after it restore
-    # every setting, the line lengths, the parameters of all 7 modes, mode, colour, brightness and
+    # every setting, the line lengths, the parameters of all 8 modes, mode, colour, brightness and
     # state
     if os.environ.get("XEWE_TEST_LED_RESET") != "1":
         pytest.skip(
@@ -197,6 +201,7 @@ def test_reset_runs_wizard(serial):
         int(get(k)) for k in ("chip", "num_led", "colorder", "voltage", "lines")
     )
     use_clk = get("use_clk") in ("true", "1")
+    pin_data = int(get("pin_data"))
     serial.send(f"${ID} schema")
     schema = "\n".join(serial.collect(silence=1.0, limit=10))
     line_counts = [
@@ -207,7 +212,7 @@ def test_reset_runs_wizard(serial):
     ]
     live = _live(serial)
     params = {}
-    for mode in range(7):  # every mode's stored parameters (the reset wipes them)
+    for mode in range(8):  # every mode's stored parameters (the reset wipes them)
         _send(serial, f"${ID} set_mode {mode}")
         params[mode] = _mode_params(serial)
 
@@ -219,11 +224,20 @@ def test_reset_runs_wizard(serial):
         serial.expect(INPUT, timeout=10)
         serial.send(value)
 
-    answer(r"Is LED data line connected to pin GPIO_\d+\?", "y")
+    def answer_pin_menu(pin: int) -> None:
+        serial.expect(r"Which GPIO is the LED data line connected to\?", timeout=90)
+        entry = serial.expect(rf"^\s*(\d+)\) GPIO_{pin}$", timeout=10)
+        serial.expect(INPUT, timeout=10)
+        serial.send(entry[1])
+
     answer(r"Are you using LED with CLK line\?", "y" if use_clk else "n")
     if use_clk:
         answer(r"Is LED CLK line connected to pin GPIO_\d+\?", "y")
     answer(r"What is your LED Chip\?", str(chip + 1))
+    if chip in PIN_CHOICE_CHIPS:
+        answer_pin_menu(pin_data)
+    else:
+        answer(r"Is LED data line connected to pin GPIO_\d+\?", "y")
     answer(r"What is LED Voltage\?", {5: "1", 12: "2", 24: "3"}.get(voltage, "1"))
     if lines > 0:
         answer(r"Do you have parallel LED strips attached to data line\?", "y")
@@ -246,7 +260,7 @@ def test_reset_runs_wizard(serial):
     serial.command(
         f"${ID} set num_led {num_led}", expect=rf"num_led={num_led}", timeout=5
     )
-    for mode in range(7):
+    for mode in range(8):
         _send(serial, f"${ID} set_mode {mode}")
         for key, value in params[mode].items():
             _send(serial, f"${ID} set_mode_param {key} {value}")

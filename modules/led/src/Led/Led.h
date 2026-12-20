@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // xewe-os-modules/modules/led/src/Led/Led.h
 //
-// Addressable LED strip: 46 FastLED chipsets on compile-time pins, 7 effects with a cross-fade
+// Addressable LED strip: 46 FastLED chipsets (the data pin is a setting for the one-wire WS281x
+// and SK6812 families, compile-time for the others), 8 effects with a cross-fade
 // (XEWE_LED_MODE_FADE_MS), software brightness with a fade (XEWE_LED_BRIGHTNESS_FADE_MS), 6
 // software colour orders, a first-boot wizard, 30 `$led` commands and change events for other
 // modules. Frames are rendered by a FreeRTOS task every XEWE_LED_FRAME_MS; the main loop only
@@ -25,10 +26,16 @@
 
 #include "Chipsets.h"
 #include "Config.h"
+#include "DataPin.h"
 #include "LedCommands.h"
 #include "LedEngine.h"
 #include "LedListener.h"
 #include "ModeController.h"
+
+// the runtime data pin is registered through fl::RmtController5 (Led.cpp)
+#if !FASTLED_RMT5
+#error "led: needs FastLED's RMT5 driver (arduino-esp32 3.x)"
+#endif
 
 // One stored mode parameter.
 struct LedModeParam : xewe::FlexData<LedModeParam> {
@@ -71,7 +78,7 @@ public:
         const bool keep_enabled = true) override;
 
     std::string status(const bool verbose = false) const override;
-    // use_clk, chip (RESTART), voltage (5/12/24), lines, num_led, colorder
+    // use_clk, chip (RESTART), pin_data (RESTART), voltage (5/12/24), lines, num_led, colorder
     xewe::Settings settings() const override;
     // l_<i>_cnt, the live colour/brightness/state/mode and the current mode's parameters
     void schema_extra(xewe::SchemaOut& out) const override;
@@ -173,6 +180,7 @@ private:
     // settings table rows
     bool use_clk{XEWE_LED_USE_CLK};
     uint8_t chip{XEWE_LED_CHIP};
+    uint8_t pin_data{XEWE_LED_PIN_DATA};
     uint8_t voltage{XEWE_LED_VOLTAGE};
     uint16_t lines{XEWE_LED_LINES};
     uint16_t num_led{XEWE_LED_NUM_LED};
@@ -180,6 +188,7 @@ private:
 
     uint8_t active_voltage{XEWE_LED_VOLTAGE}; // last accepted voltage
     bool wizard_active{false};
+    int active_data_pin{XEWE_LED_PIN_DATA}; // the data pin of the registered strip
     bool data_pin_claimed{false};
     bool clock_pin_claimed{false};
 

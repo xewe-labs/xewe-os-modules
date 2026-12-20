@@ -251,8 +251,13 @@ void LedEngine::sync_all(const std::array<uint8_t, 3> color, const uint8_t value
 // =============================================================================
 void LedEngine::set_rgb(const std::array<uint8_t, 3> new_rgb) {
     Section section(*this);
-    mode_controller->set_rgb(new_rgb);
-    save_rgb(new_rgb);
+    if (mode_controller->set_rgb(new_rgb)) {
+        lazy_rgb = new_rgb;
+        lazy_pending = true;
+    } else {
+        lazy_pending = false;
+        save_rgb(new_rgb);
+    }
 }
 
 void LedEngine::set_rgb(const uint8_t r, const uint8_t g, const uint8_t b) {
@@ -261,8 +266,27 @@ void LedEngine::set_rgb(const uint8_t r, const uint8_t g, const uint8_t b) {
 
 void LedEngine::set_hsv(const std::array<uint8_t, 3> new_hsv) {
     Section section(*this);
-    mode_controller->set_hsv(new_hsv);
-    save_rgb(get_rgb());
+    if (mode_controller->set_hsv(new_hsv)) {
+        lazy_rgb = get_rgb();
+        lazy_pending = true;
+    } else {
+        lazy_pending = false;
+        save_rgb(get_rgb());
+    }
+}
+
+void LedEngine::flush_lazy_saves(bool force) {
+    if (!lazy_pending)
+        return;
+    Section section(*this);
+    const uint32_t now_ms = io.now_ms();
+    if (!lazy_pending ||
+        (!force && now_ms - lazy_last_ms < static_cast<uint32_t>(XEWE_LED_LAZY_SAVE_S) * 1000))
+        return;
+    lazy_last_ms = now_ms;
+    lazy_pending = false;
+    save_rgb(lazy_rgb);
+    mode_controller->flush_lazy_params();
 }
 
 void LedEngine::set_h(const uint8_t h) {
@@ -410,6 +434,7 @@ bool LedEngine::get_state() const {
 // =============================================================================
 void LedEngine::set_mode(const uint8_t new_mode) {
     Section section(*this);
+    flush_lazy_saves(true);
     mode_controller->set_mode(new_mode);
     // The new mode's colour is applied again through set_rgb and announced to every listener:
     // a second build of the mode, with hue/sat taken from an rgb -> hsv round trip, so they may
@@ -681,6 +706,8 @@ std::string LedEngine::status_text(const LedStatusInput& in) const {
     std::string text = "Hardware:\n";
     text += "    Chip:             " + get_chip_name(configured_chip) + "\n";
     text += "    Data Pin:         GPIO_" + std::to_string(in.pin_data) + "\n";
+    if (!in.pin_note.empty())
+        text += "    Pin Note:         " + in.pin_note + "\n";
 
     if (use_clk) {
         text += "    Clock Pin:        GPIO_" + std::to_string(in.pin_clock) + "\n";

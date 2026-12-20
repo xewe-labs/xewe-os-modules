@@ -32,6 +32,7 @@ void ModeController::loop() {
 
 void ModeController::set_mode(
     const uint8_t mode_id, const std::map<std::string, uint16_t>& params) {
+    flush_lazy_params();
     auto& registry = ModeRegistry::get_registry();
     // an unknown id builds mode 0; the caller still stores and announces the requested id, so a
     // stored command with that id keeps behaving the same way
@@ -84,7 +85,12 @@ bool ModeController::set_mode_param(std::string_view key, uint16_t value) {
     return true;
 }
 
-void ModeController::set_rgb(const std::array<uint8_t, 3> new_rgb) {
+bool ModeController::set_rgb(const std::array<uint8_t, 3> new_rgb) {
+    if (current_mode && current_mode->retarget_rgb(new_rgb)) {
+        lazy_params_dirty = true;
+        return true;
+    }
+
     auto params_map = get_params_as_map();
 
     // every value taken from the colour is kept inside the mode's own range with the rule of
@@ -105,9 +111,15 @@ void ModeController::set_rgb(const std::array<uint8_t, 3> new_rgb) {
         params_map["b"] = normalize_mode_param_value("b", new_rgb[2]);
 
     set_mode(get_current_mode_id(), params_map);
+    return false;
 }
 
-void ModeController::set_hsv(const std::array<uint8_t, 3> new_hsv) {
+bool ModeController::set_hsv(const std::array<uint8_t, 3> new_hsv) {
+    if (current_mode && current_mode->retarget_hsv(new_hsv[0], new_hsv[1])) {
+        lazy_params_dirty = true;
+        return true;
+    }
+
     auto params_map = get_params_as_map();
 
     // kept inside the mode's own ranges, as in set_rgb
@@ -127,6 +139,14 @@ void ModeController::set_hsv(const std::array<uint8_t, 3> new_hsv) {
         params_map["sat"] = normalize_mode_param_value("sat", new_hsv[1]);
 
     set_mode(get_current_mode_id(), params_map);
+    return false;
+}
+
+void ModeController::flush_lazy_params() {
+    if (!lazy_params_dirty || !current_mode)
+        return;
+    lazy_params_dirty = false;
+    persist_mode_params_to_nvs(current_mode->get_id());
 }
 
 bool ModeController::adj_mode_param(std::string_view key, int32_t value_delta) {
